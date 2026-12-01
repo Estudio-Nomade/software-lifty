@@ -2,7 +2,10 @@
  * One-shot: create/update Google Play review driver on cloud Supabase + verify prod API.
  * Writes credentials to docs-socios/play-console/play-review-conductor-credentials.txt (600).
  *
- *   PATH="$HOME/.bun/bin:$PATH" bun run scripts/provision-play-review-conductor.ts
+ * From apps/backend (needs @supabase/supabase-js on NODE_PATH):
+ *   PATH="$HOME/.bun/bin:$PATH" NODE_PATH=./node_modules bun ../../scripts/provision-play-review-conductor.ts
+ *
+ * Re-run rotates the password — update Play Console App access if re-run.
  */
 import { randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -161,6 +164,26 @@ let driverId: string;
   } else console.log('vehicles: exists');
 }
 
+// App GO hard-gate: approved drivers need ≥1 payout method.
+{
+  const { data: existingPm } = await admin
+    .from('payout_methods')
+    .select('id')
+    .eq('driver_id', driverId)
+    .limit(1);
+  if (!existingPm?.length) {
+    const { error } = await admin.from('payout_methods').insert({
+      driver_id: driverId,
+      method_type: 'cbu',
+      account_number: '0000003100010000000001',
+      titular_name: FULL_NAME,
+      wallet: 'play.review.lab',
+    });
+    if (error) throw new Error(`payout_methods: ${error.message}`);
+    console.log('payout_methods: inserted');
+  } else console.log('payout_methods: exists');
+}
+
 {
   const docs = ['license', 'insurance', 'vtv', 'dni_front', 'dni_back', 'background_check'];
   for (const doc_type of docs) {
@@ -196,17 +219,25 @@ const token = sign.data.session?.access_token;
 if (!token) throw new Error('no access token');
 console.log('signIn: ok');
 
+const authHeader = `Bearer ${token}`;
+
 const statusRes = await fetch(`${API}/drivers/me/status`, {
-  headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+  headers: { Authorization: authHeader, Accept: 'application/json' },
 });
 const statusBody = await statusRes.text();
 console.log('prod status HTTP', statusRes.status);
 console.log('prod status body', statusBody.slice(0, 600));
 
 const meRes = await fetch(`${API}/auth/me`, {
-  headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+  headers: { Authorization: authHeader, Accept: 'application/json' },
 });
 console.log('prod me HTTP', meRes.status, (await meRes.text()).slice(0, 300));
+
+const payRes = await fetch(`${API}/drivers/me/payment-methods`, {
+  headers: { Authorization: authHeader, Accept: 'application/json' },
+});
+const payBody = await payRes.text();
+console.log('prod payment-methods HTTP', payRes.status, payBody.slice(0, 200));
 
 const outDir = resolve('/home/marti/Documentos/LIfty/docs-socios/play-console');
 mkdirSync(outDir, { recursive: true });
@@ -222,12 +253,20 @@ Name: Driver review account
 Username/email: ${EMAIL}
 Password: ${PASSWORD}
 
+Device gates for GO (online) — cannot seed in DB:
+1) Allow LOCATION precise/exact when prompted (hard gate: no GPS fix → cannot GO).
+2) Background location "Allow all the time" is SOFT — reviewer can Continue and still GO with app open.
+3) Allow NOTIFICATIONS (hard gate on store/preview APK for push registration).
+4) Lab account has fake CBU/payout so payout gate does not block GO.
+5) Reviewer GPS can be anywhere; trip matching may be empty outside AR service area — OK for access review.
+
 Internal:
 auth_user_id=${userId}
 driver_id=${driverId}
 district_id=${districtId}
 prod_status_http=${statusRes.status}
 prod_status_body=${statusBody.replace(/\n/g, ' ').slice(0, 400)}
+prod_payment_methods_http=${payRes.status}
 `,
   { mode: 0o600 },
 );
