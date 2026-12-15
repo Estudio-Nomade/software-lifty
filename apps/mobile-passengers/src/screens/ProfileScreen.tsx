@@ -77,6 +77,7 @@ export function ProfileScreen() {
   }, [setFullName]);
 
   const displayName = fullName || email?.split('@')[0] || 'Usuario';
+  const firstName = (fullName || displayName).trim().split(/\s+/)[0] || displayName;
 
   const handleLogout = () => {
     confirmSignOut(async () => {
@@ -188,17 +189,19 @@ export function ProfileScreen() {
     },
   ];
 
-  const renderMenuItem = (item: MenuItem) => (
+  const renderMenuItem = (item: MenuItem, isLast: boolean) => (
     <TouchableOpacity
       key={item.label}
-      style={styles.menuItem}
+      style={[styles.menuItem, !isLast && styles.menuItemBorder]}
       onPress={item.onPress}
-      activeOpacity={0.6}
+      activeOpacity={0.65}
+      accessibilityRole="button"
+      accessibilityLabel={item.label}
     >
       <View style={[styles.menuIcon, item.danger && styles.menuIconDanger]}>
         <Ionicons
           name={item.icon}
-          size={22}
+          size={20}
           color={item.danger ? theme.colors.dangerRed : theme.colors.deepBlue}
         />
       </View>
@@ -211,9 +214,15 @@ export function ProfileScreen() {
 
   const editModalBody = (
     <View style={styles.modalContent}>
+      <View style={styles.modalGrabber} />
       <View style={styles.modalHeader}>
         <Text style={styles.modalTitle}>Editar perfil</Text>
-        <TouchableOpacity onPress={() => setEditVisible(false)}>
+        <TouchableOpacity
+          onPress={() => setEditVisible(false)}
+          accessibilityRole="button"
+          accessibilityLabel="Cerrar"
+          hitSlop={8}
+        >
           <Ionicons name="close" size={24} color={theme.colors.mediumGray} />
         </TouchableOpacity>
       </View>
@@ -228,7 +237,10 @@ export function ProfileScreen() {
         ]}
       >
         <TouchableOpacity style={styles.editAvatar} onPress={handlePickPhoto} activeOpacity={0.7}>
-          <Avatar uri={previewUri} name={editFullName || displayName} size={72} />
+          <Avatar uri={previewUri} name={editFullName || displayName} size={80} />
+          <View style={styles.editAvatarBadge}>
+            <Ionicons name="camera" size={14} color={theme.colors.white} />
+          </View>
           <Text style={styles.editAvatarLabel}>Cambiar foto</Text>
         </TouchableOpacity>
 
@@ -241,7 +253,9 @@ export function ProfileScreen() {
         />
         <View style={styles.emailRow}>
           <Text style={styles.emailLabel}>Email</Text>
-          <Text style={styles.emailValue}>{email ?? '—'}</Text>
+          <Text style={styles.emailValue} numberOfLines={1}>
+            {email ?? '—'}
+          </Text>
         </View>
 
         <Button onPress={handleSave} loading={saving} disabled={saving}>
@@ -254,12 +268,24 @@ export function ProfileScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={goBack} hitSlop={8}>
-          <Ionicons name="arrow-back" size={24} color={theme.colors.deepBlue} />
+        <TouchableOpacity
+          onPress={goBack}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Volver"
+          style={styles.backBtn}
+        >
+          <Ionicons name="arrow-back" size={22} color={theme.colors.deepBlue} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Perfil</Text>
-        <View style={{ width: 24 }} />
+        <View style={styles.headerTextBlock}>
+          <Text style={styles.kicker}>Cuenta</Text>
+          <Text style={styles.headerTitle} accessibilityRole="header">
+            Perfil
+          </Text>
+        </View>
+        <View style={styles.headerSpacer} />
       </View>
+      <View style={styles.accent} />
 
       <ScrollView
         style={styles.scroll}
@@ -270,35 +296,58 @@ export function ProfileScreen() {
         bounces
       >
         <View style={styles.profileSection}>
-          <Avatar uri={avatarUrl} name={displayName} size={80} />
+          <View style={styles.avatarRing}>
+            <Avatar uri={avatarUrl} name={displayName} size={88} />
+          </View>
           <Text style={styles.name}>{fullName || displayName}</Text>
-          {email && <Text style={styles.email}>{email}</Text>}
+          {email ? <Text style={styles.email}>{email}</Text> : null}
+          {phone ? (
+            <View style={styles.phoneChip}>
+              <Ionicons name="call-outline" size={14} color={theme.colors.primary} />
+              <Text style={styles.phoneText}>{phone}</Text>
+            </View>
+          ) : null}
+          <Text style={styles.helloHint}>Hola, {firstName}</Text>
         </View>
 
-        <View style={styles.menuGroup}>{primaryMenu.map(renderMenuItem)}</View>
+        <Text style={styles.sectionLabel}>Preferencias</Text>
+        <View style={styles.menuGroup}>
+          {primaryMenu.map((item, i) => renderMenuItem(item, i === primaryMenu.length - 1))}
+        </View>
 
-        <View style={styles.menuGroup}>{secondaryMenu.map(renderMenuItem)}</View>
+        <Text style={styles.sectionLabel}>Ayuda y legal</Text>
+        <View style={styles.menuGroup}>
+          {secondaryMenu.map((item, i) => renderMenuItem(item, i === secondaryMenu.length - 1))}
+        </View>
 
-        <TouchableOpacity
-          style={styles.logoutBtn}
-          onPress={() => navigate('DeleteAccount')}
-          activeOpacity={0.8}
-        >
-          <Ionicons name="trash-outline" size={20} color={theme.colors.dangerRed} />
-          <Text style={styles.logoutText}>Eliminar cuenta</Text>
-        </TouchableOpacity>
+        <View style={styles.dangerZone}>
+          <TouchableOpacity
+            style={styles.dangerRow}
+            onPress={() => navigate('DeleteAccount')}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Eliminar cuenta"
+          >
+            <Ionicons name="trash-outline" size={20} color={theme.colors.dangerRed} />
+            <Text style={styles.dangerText}>Eliminar cuenta</Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.logoutBtn}
-          onPress={handleLogout}
-          disabled={loggingOut}
-          activeOpacity={0.8}
-        >
-          <Ionicons name="log-out-outline" size={20} color={theme.colors.dangerRed} />
-          <Text style={styles.logoutText}>
-            {loggingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
-          </Text>
-        </TouchableOpacity>
+          <View style={styles.dangerDivider} />
+
+          <TouchableOpacity
+            style={styles.dangerRow}
+            onPress={handleLogout}
+            disabled={loggingOut}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Cerrar sesión"
+          >
+            <Ionicons name="log-out-outline" size={20} color={theme.colors.dangerRed} />
+            <Text style={styles.dangerText}>
+              {loggingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </ScrollView>
 
       <BottomTabBar activeTab="profile" visible={visible} />
@@ -320,43 +369,115 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: theme.colors.background },
   scroll: { flex: 1 },
   header: {
-    height: theme.dimensions.navbarHeight,
     backgroundColor: theme.colors.background,
     flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingHorizontal: theme.spacing.md,
+    paddingTop: theme.spacing.sm,
+    paddingBottom: theme.spacing.sm,
+    gap: theme.spacing.sm,
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: theme.spacing.lg,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(13, 43, 69, 0.06)',
+    justifyContent: 'center',
+    backgroundColor: theme.colors.surface,
+    ...theme.shadows.card,
+  },
+  headerTextBlock: {
+    flex: 1,
+    paddingTop: 2,
+  },
+  headerSpacer: { width: 40 },
+  kicker: {
+    fontSize: theme.fontSize.xs,
+    fontFamily: theme.fontFamily.medium,
+    color: theme.colors.mediumGray,
+    marginBottom: 2,
+    letterSpacing: 0.2,
   },
   headerTitle: {
-    fontSize: theme.fontSize.lg,
+    fontSize: theme.fontSize.xl,
     fontFamily: theme.fontFamily.bold,
     color: theme.colors.deepBlue,
+    letterSpacing: -0.4,
+  },
+  accent: {
+    marginLeft: theme.spacing.md + 40 + theme.spacing.sm,
+    width: 36,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: theme.colors.primary,
+    marginBottom: theme.spacing.sm,
   },
   content: {
-    padding: theme.spacing.md,
-    gap: theme.spacing.md,
+    paddingHorizontal: theme.spacing.md,
+    gap: theme.spacing.sm,
   },
   profileSection: {
     alignItems: 'center',
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.lg,
-    padding: theme.spacing.xl,
-    gap: theme.spacing.sm,
+    borderRadius: theme.radius.xl,
+    paddingVertical: theme.spacing.xl,
+    paddingHorizontal: theme.spacing.lg,
+    gap: theme.spacing.xs,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(13, 43, 69, 0.06)',
+    marginBottom: theme.spacing.sm,
     ...theme.shadows.card,
+  },
+  avatarRing: {
+    padding: 4,
+    borderRadius: theme.radius.full,
+    borderWidth: 2,
+    borderColor: theme.colors.surfaceMuted,
+    marginBottom: theme.spacing.sm,
   },
   name: {
     fontSize: theme.fontSize.xl,
     fontFamily: theme.fontFamily.bold,
     color: theme.colors.deepBlue,
+    textAlign: 'center',
+    letterSpacing: -0.3,
   },
   email: {
     fontSize: theme.fontSize.sm,
     fontFamily: theme.fontFamily.regular,
     color: theme.colors.mediumGray,
+    textAlign: 'center',
+  },
+  phoneChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: theme.spacing.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.surfaceMuted,
+  },
+  phoneText: {
+    fontSize: theme.fontSize.xs,
+    fontFamily: theme.fontFamily.medium,
+    color: theme.colors.deepBlue,
+  },
+  helloHint: {
+    marginTop: theme.spacing.sm,
+    fontSize: theme.fontSize.xs,
+    fontFamily: theme.fontFamily.medium,
+    color: theme.colors.primary,
+  },
+  sectionLabel: {
+    marginTop: theme.spacing.sm,
+    marginBottom: 6,
+    marginLeft: 4,
+    fontSize: theme.fontSize.xs,
+    fontFamily: theme.fontFamily.semibold,
+    color: theme.colors.mediumGray,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
   },
   menuGroup: {
     backgroundColor: theme.colors.surface,
@@ -372,11 +493,16 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: theme.spacing.md,
     gap: theme.spacing.md,
+    minHeight: 56,
+  },
+  menuItemBorder: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(13, 43, 69, 0.06)',
   },
   menuIcon: {
     width: 40,
     height: 40,
-    borderRadius: theme.radius.full,
+    borderRadius: 20,
     backgroundColor: theme.colors.surfaceMuted,
     justifyContent: 'center',
     alignItems: 'center',
@@ -387,39 +513,57 @@ const styles = StyleSheet.create({
   menuText: {
     flex: 1,
     fontSize: theme.fontSize.md,
-    fontFamily: theme.fontFamily.regular,
+    fontFamily: theme.fontFamily.medium,
     color: theme.colors.deepBlue,
   },
   menuTextDanger: {
     color: theme.colors.dangerRed,
   },
-  logoutBtn: {
+  dangerZone: {
+    marginTop: theme.spacing.md,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(229, 57, 53, 0.2)',
+    overflow: 'hidden',
+  },
+  dangerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: theme.spacing.md,
     gap: theme.spacing.sm,
-    borderWidth: StyleSheet.hairlineWidth * 2,
-    borderColor: theme.colors.dangerRed,
-    borderRadius: theme.radius.buttonRadius,
-    backgroundColor: theme.colors.surface,
+    minHeight: 52,
   },
-  logoutText: {
+  dangerDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(229, 57, 53, 0.15)',
+  },
+  dangerText: {
     fontSize: theme.fontSize.md,
     fontFamily: theme.fontFamily.semibold,
     color: theme.colors.dangerRed,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(13, 43, 69, 0.4)',
     justifyContent: 'flex-end',
   },
   modalContent: {
     backgroundColor: theme.colors.surface,
     borderTopLeftRadius: theme.radius.xl,
     borderTopRightRadius: theme.radius.xl,
-    padding: theme.spacing.lg,
+    paddingHorizontal: theme.spacing.lg,
+    paddingTop: theme.spacing.sm,
     maxHeight: '90%',
+  },
+  modalGrabber: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: theme.colors.surfaceMuted,
+    marginBottom: theme.spacing.sm,
   },
   modalScrollContent: {
     gap: theme.spacing.md,
@@ -440,6 +584,19 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
     marginBottom: theme.spacing.sm,
   },
+  editAvatarBadge: {
+    position: 'absolute',
+    right: '32%',
+    bottom: 28,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: theme.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: theme.colors.surface,
+  },
   editAvatarLabel: {
     fontSize: theme.fontSize.sm,
     fontFamily: theme.fontFamily.semibold,
@@ -450,6 +607,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: theme.spacing.sm,
+    gap: theme.spacing.md,
   },
   emailLabel: {
     fontSize: theme.fontSize.sm,
@@ -457,6 +615,8 @@ const styles = StyleSheet.create({
     color: theme.colors.mediumGray,
   },
   emailValue: {
+    flex: 1,
+    textAlign: 'right',
     fontSize: theme.fontSize.sm,
     fontFamily: theme.fontFamily.semibold,
     color: theme.colors.deepBlue,

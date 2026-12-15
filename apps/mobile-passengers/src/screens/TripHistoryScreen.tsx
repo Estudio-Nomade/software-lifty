@@ -18,6 +18,7 @@ import { useTabBarScrollVisibility } from '../hooks/useTabBarScrollVisibility';
 import { getTabBarReserve } from '../lib/tabBarLayout';
 import { buildCompletionHistoryView } from '../lib/tripCompletionHistory';
 import { theme } from '../theme';
+import { formatCurrency } from '../utils/formatters';
 
 const LIMIT = 20;
 
@@ -63,13 +64,23 @@ function formatDate(iso: string) {
   });
 }
 
-function formatCurrency(amount: number) {
-  return `$${amount.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function formatTime(iso: string) {
+  const date = new Date(iso);
+  return date.toLocaleTimeString('es-AR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 function shortAddress(address: string) {
   const parts = address.split(',');
   return parts[0]?.trim() || address;
+}
+
+/** Soft chip fill from brand hex (#RRGGBB + alpha). */
+function softFill(hex: string, alphaHex = '1A') {
+  if (hex.startsWith('#') && hex.length === 7) return `${hex}${alphaHex}`;
+  return theme.colors.surfaceMuted;
 }
 
 function TripCard({ trip, onSupport }: { trip: Trip; onSupport: () => void }) {
@@ -78,23 +89,32 @@ function TripCard({ trip, onSupport }: { trip: Trip; onSupport: () => void }) {
   const completion = buildCompletionHistoryView(trip);
 
   return (
-    <View style={styles.tripCard}>
+    <View style={styles.tripCard} accessibilityRole="summary">
       <View style={styles.tripHeader}>
-        <Text style={styles.tripDate}>{formatDate(trip.created_at)}</Text>
-        <View style={[styles.statusBadge, { backgroundColor: status.color }]}>
-          <Text style={styles.statusText}>{status.label}</Text>
+        <View style={styles.dateBlock}>
+          <Text style={styles.tripDate}>{formatDate(trip.created_at)}</Text>
+          <Text style={styles.tripTime}>{formatTime(trip.created_at)}</Text>
+        </View>
+        <View style={[styles.statusBadge, { backgroundColor: softFill(status.color) }]}>
+          <View style={[styles.statusDot, { backgroundColor: status.color }]} />
+          <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
         </View>
       </View>
 
       <View style={styles.tripAddress}>
         <View style={styles.addressRow}>
-          <View style={styles.dotPickup} />
+          <View style={styles.railCol}>
+            <View style={styles.dotPickup} />
+            <View style={styles.railLine} />
+          </View>
           <Text style={styles.addressText} numberOfLines={1}>
             {trip.origin_address ? shortAddress(trip.origin_address) : '—'}
           </Text>
         </View>
         <View style={styles.addressRow}>
-          <View style={styles.dotDest} />
+          <View style={styles.railCol}>
+            <View style={styles.dotDest} />
+          </View>
           <Text style={styles.addressText} numberOfLines={1}>
             {trip.dest_address ? shortAddress(trip.dest_address) : '—'}
           </Text>
@@ -105,8 +125,16 @@ function TripCard({ trip, onSupport }: { trip: Trip; onSupport: () => void }) {
         <Text style={styles.tripFare}>
           {trip.total_fare != null ? formatCurrency(trip.total_fare) : '—'}
         </Text>
-        {trip.driver_name && <Text style={styles.driverName}>{trip.driver_name}</Text>}
+        {trip.driver_name ? (
+          <View style={styles.driverRow}>
+            <Ionicons name="person-outline" size={14} color={theme.colors.primary} />
+            <Text style={styles.driverName} numberOfLines={1}>
+              {trip.driver_name}
+            </Text>
+          </View>
+        ) : null}
       </View>
+
       {completion ? (
         <View style={styles.completionSection}>
           <Text style={styles.completionTitle}>{completion.title}</Text>
@@ -116,14 +144,27 @@ function TripCard({ trip, onSupport }: { trip: Trip; onSupport: () => void }) {
                 style={[
                   styles.completionBadge,
                   {
-                    backgroundColor:
+                    backgroundColor: softFill(
                       completion.badge.kind === 'exception'
                         ? theme.colors.amber
                         : theme.colors.primary,
+                    ),
                   },
                 ]}
               >
-                <Text style={styles.completionBadgeText}>{completion.badge.label}</Text>
+                <Text
+                  style={[
+                    styles.completionBadgeText,
+                    {
+                      color:
+                        completion.badge.kind === 'exception'
+                          ? theme.colors.amber
+                          : theme.colors.primary,
+                    },
+                  ]}
+                >
+                  {completion.badge.label}
+                </Text>
               </View>
             ) : null}
             {completion.reasonLine ? (
@@ -140,8 +181,15 @@ function TripCard({ trip, onSupport }: { trip: Trip; onSupport: () => void }) {
           </View>
         </View>
       ) : null}
+
       {showSupport ? (
-        <TouchableOpacity onPress={onSupport}>
+        <TouchableOpacity
+          onPress={onSupport}
+          style={styles.supportBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Contactar soporte"
+        >
+          <Ionicons name="headset-outline" size={16} color={theme.colors.primary} />
           <Text style={styles.supportLink}>Contactar soporte</Text>
         </TouchableOpacity>
       ) : null}
@@ -169,7 +217,6 @@ export function TripHistoryScreen() {
   }, [data, page]);
 
   const isInitialLoading = isLoading && page === 1;
-
   const hasMore = Array.isArray(data) && data.length === LIMIT;
 
   const handleLoadMore = () => {
@@ -180,11 +227,22 @@ export function TripHistoryScreen() {
 
   const renderHeader = () => (
     <View style={styles.header}>
-      <TouchableOpacity onPress={goBack} hitSlop={8}>
-        <Ionicons name="arrow-back" size={24} color={theme.colors.deepBlue} />
+      <TouchableOpacity
+        onPress={goBack}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Volver"
+        style={styles.backBtn}
+      >
+        <Ionicons name="arrow-back" size={22} color={theme.colors.deepBlue} />
       </TouchableOpacity>
-      <Text style={styles.title}>Historial de viajes</Text>
-      <View style={{ width: 24 }} />
+      <View style={styles.headerTextBlock}>
+        <Text style={styles.kicker}>Tu actividad</Text>
+        <Text style={styles.title} accessibilityRole="header">
+          Historial de viajes
+        </Text>
+      </View>
+      <View style={styles.headerSpacer} />
     </View>
   );
 
@@ -212,19 +270,38 @@ export function TripHistoryScreen() {
   } else if (error && allTrips.length === 0) {
     content = (
       <View style={styles.centered}>
-        <Ionicons name="cloud-offline-outline" size={48} color={theme.colors.mediumGray} />
+        <View style={styles.emptyIconWrap}>
+          <Ionicons name="cloud-offline-outline" size={32} color={theme.colors.mediumGray} />
+        </View>
         <Text style={styles.errorText}>No se pudo cargar</Text>
-        <TouchableOpacity onPress={() => refetch()} style={styles.retryBtn}>
+        <Text style={styles.emptySub}>Revisá tu conexión e intentá de nuevo.</Text>
+        <TouchableOpacity
+          onPress={() => refetch()}
+          style={styles.retryBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Reintentar"
+        >
           <Text style={styles.retryText}>Reintentar</Text>
         </TouchableOpacity>
       </View>
     );
   } else if (allTrips.length === 0) {
     content = (
-      <View style={styles.centered}>
-        <Ionicons name="car-outline" size={48} color={theme.colors.mediumGray} />
+      <View style={styles.centered} accessibilityLabel="Sin viajes aún">
+        <View style={styles.emptyIconWrap}>
+          <Ionicons name="map-outline" size={32} color={theme.colors.primary} />
+        </View>
         <Text style={styles.emptyTitle}>Sin viajes aún</Text>
-        <Text style={styles.emptySub}>Tus viajes aparecerán aquí</Text>
+        <Text style={styles.emptySub}>Tus viajes van a aparecer acá después del primero.</Text>
+        <TouchableOpacity
+          style={styles.emptyCta}
+          onPress={() => navigate('Home')}
+          accessibilityRole="button"
+          accessibilityLabel="Pedir un viaje"
+        >
+          <Text style={styles.emptyCtaText}>Pedir un viaje</Text>
+          <Ionicons name="arrow-forward" size={16} color={theme.colors.white} />
+        </TouchableOpacity>
       </View>
     );
   } else {
@@ -239,6 +316,7 @@ export function TripHistoryScreen() {
         onEndReachedThreshold={0.3}
         onScroll={onScroll}
         scrollEventThrottle={16}
+        showsVerticalScrollIndicator={false}
         ListFooterComponent={
           <>
             {isFetching && (
@@ -258,6 +336,7 @@ export function TripHistoryScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       {renderHeader()}
+      <View style={styles.accent} />
       <View style={styles.body}>{content}</View>
       <BottomTabBar activeTab="trips" visible={visible} />
     </SafeAreaView>
@@ -269,96 +348,180 @@ const styles = StyleSheet.create({
   body: { flex: 1 },
   list: { flex: 1 },
   header: {
-    height: theme.dimensions.navbarHeight,
     backgroundColor: theme.colors.background,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(13, 43, 69, 0.06)',
     flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingHorizontal: theme.spacing.md,
+    paddingTop: theme.spacing.sm,
+    paddingBottom: theme.spacing.sm,
+    gap: theme.spacing.sm,
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: theme.spacing.lg,
+    justifyContent: 'center',
+    backgroundColor: theme.colors.surface,
+    ...theme.shadows.card,
+  },
+  headerTextBlock: {
+    flex: 1,
+    paddingTop: 2,
+  },
+  headerSpacer: { width: 40 },
+  kicker: {
+    fontSize: theme.fontSize.xs,
+    fontFamily: theme.fontFamily.medium,
+    color: theme.colors.mediumGray,
+    marginBottom: 2,
+    letterSpacing: 0.2,
   },
   title: {
-    fontSize: theme.fontSize.lg,
+    fontSize: theme.fontSize.xl,
     fontFamily: theme.fontFamily.bold,
     color: theme.colors.deepBlue,
+    letterSpacing: -0.4,
+  },
+  accent: {
+    marginLeft: theme.spacing.md + 40 + theme.spacing.sm,
+    width: 36,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: theme.colors.primary,
+    marginBottom: theme.spacing.sm,
   },
   listContent: {
-    padding: theme.spacing.md,
+    paddingHorizontal: theme.spacing.md,
+    paddingTop: theme.spacing.sm,
     gap: theme.spacing.md,
   },
   tripCard: {
-    backgroundColor: theme.colors.white,
-    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.lg,
     padding: theme.spacing.md,
     gap: theme.spacing.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(13, 43, 69, 0.06)',
+    ...theme.shadows.card,
   },
   tripHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
+    gap: theme.spacing.sm,
+  },
+  dateBlock: {
+    flex: 1,
+    gap: 2,
   },
   tripDate: {
     fontSize: theme.fontSize.sm,
     fontFamily: theme.fontFamily.semibold,
     color: theme.colors.deepBlue,
   },
+  tripTime: {
+    fontSize: theme.fontSize.xs,
+    fontFamily: theme.fontFamily.regular,
+    color: theme.colors.mediumGray,
+  },
   statusBadge: {
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 3,
-    borderRadius: theme.radius.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: theme.radius.pill,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   statusText: {
     fontSize: theme.fontSize.xs,
-    fontFamily: theme.fontFamily.medium,
-    color: theme.colors.white,
+    fontFamily: theme.fontFamily.semibold,
   },
   tripAddress: {
-    gap: 4,
+    gap: 0,
+    paddingVertical: 2,
   },
   addressRow: {
     flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    minHeight: 22,
+  },
+  railCol: {
+    width: 12,
     alignItems: 'center',
-    gap: 8,
+  },
+  railLine: {
+    width: 2,
+    flex: 1,
+    minHeight: 10,
+    backgroundColor: theme.colors.surfaceMuted,
+    marginVertical: 2,
   },
   dotPickup: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
     backgroundColor: theme.colors.primary,
+    borderWidth: 2,
+    borderColor: theme.colors.surfaceMuted,
   },
   dotDest: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: theme.colors.dangerRed,
+    width: 10,
+    height: 10,
+    borderRadius: 3,
+    backgroundColor: theme.colors.deepBlue,
   },
   addressText: {
     flex: 1,
     fontSize: theme.fontSize.sm,
-    fontFamily: theme.fontFamily.regular,
-    color: theme.colors.mediumGray,
+    fontFamily: theme.fontFamily.medium,
+    color: theme.colors.deepBlue,
+    paddingBottom: 6,
   },
   tripFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: 4,
+    paddingTop: theme.spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(13, 43, 69, 0.06)',
   },
   tripFare: {
-    fontSize: theme.fontSize.md,
+    fontSize: theme.fontSize.lg,
     fontFamily: theme.fontFamily.bold,
     color: theme.colors.deepBlue,
+    letterSpacing: -0.3,
   },
-  supportLink: {
-    marginTop: 8,
-    color: theme.colors.primary,
-    fontWeight: '600',
+  driverRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    maxWidth: '50%',
   },
   driverName: {
     fontSize: theme.fontSize.xs,
     fontFamily: theme.fontFamily.medium,
     color: theme.colors.primary,
+  },
+  supportBtn: {
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+  },
+  supportLink: {
+    color: theme.colors.primary,
+    fontFamily: theme.fontFamily.semibold,
+    fontSize: theme.fontSize.sm,
   },
   completionSection: {
     marginTop: theme.spacing.xs,
@@ -379,12 +542,11 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     paddingHorizontal: theme.spacing.sm,
     paddingVertical: 3,
-    borderRadius: theme.radius.sm,
+    borderRadius: theme.radius.pill,
   },
   completionBadgeText: {
     fontSize: theme.fontSize.xs,
-    fontFamily: theme.fontFamily.medium,
-    color: theme.colors.white,
+    fontFamily: theme.fontFamily.semibold,
   },
   completionReason: {
     fontSize: theme.fontSize.sm,
@@ -406,16 +568,47 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     gap: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.xl,
+  },
+  emptyIconWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: theme.colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: theme.spacing.sm,
+    ...theme.shadows.card,
   },
   emptyTitle: {
     fontSize: theme.fontSize.lg,
     fontFamily: theme.fontFamily.bold,
     color: theme.colors.deepBlue,
+    textAlign: 'center',
   },
   emptySub: {
     fontSize: theme.fontSize.sm,
     fontFamily: theme.fontFamily.regular,
     color: theme.colors.mediumGray,
+    textAlign: 'center',
+    lineHeight: 20,
+    maxWidth: 280,
+  },
+  emptyCta: {
+    marginTop: theme.spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: 14,
+    borderRadius: theme.radius.buttonRadius,
+    ...theme.shadows.button,
+  },
+  emptyCtaText: {
+    fontSize: theme.fontSize.sm,
+    fontFamily: theme.fontFamily.semibold,
+    color: theme.colors.white,
   },
   errorText: {
     fontSize: theme.fontSize.md,
@@ -423,7 +616,8 @@ const styles = StyleSheet.create({
     color: theme.colors.dangerRed,
   },
   retryBtn: {
-    paddingVertical: theme.spacing.sm,
+    marginTop: theme.spacing.sm,
+    paddingVertical: theme.spacing.sm + 2,
     paddingHorizontal: theme.spacing.lg,
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.primary,
