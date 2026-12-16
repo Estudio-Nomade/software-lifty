@@ -175,24 +175,22 @@ describe('VehicleSelectScreen fare estimation', () => {
     const { findByText, queryByText } = await render(<VehicleSelectScreen />);
     await findByText('$4.200');
 
-    expect(await findByText('Continuar · $4.200')).toBeTruthy();
+    expect(await findByText('Confirmar viaje · $4.200')).toBeTruthy();
     expect(queryByText('CONTINUO')).toBeNull();
     expect(queryByText('$3.500')).toBeNull();
     expect(queryByText('$2.100')).toBeNull();
   });
 
-  test('shows Hacia destination without mystery markers', async () => {
-    const { findByText, getAllByText, queryByText } = await render(<VehicleSelectScreen />);
-    expect(await findByText('Hacia')).toBeTruthy();
-    expect(getAllByText('Destino B').length).toBeGreaterThan(0);
-    expect(queryByText('CONTINUO')).toBeNull();
+  test('shows route origin and destination labels', async () => {
+    const { findByText } = await render(<VehicleSelectScreen />);
+    expect(await findByText('Destino B')).toBeTruthy();
+    expect(await findByText('Origen A')).toBeTruthy();
   });
 
   test('shows Efectivo and Transferencia payment options', async () => {
-    const { findByText } = await render(<VehicleSelectScreen />);
-    expect(await findByText('Forma de pago')).toBeTruthy();
-    expect(await findByText('Efectivo')).toBeTruthy();
-    expect(await findByText('Transferencia')).toBeTruthy();
+    const { findAllByText } = await render(<VehicleSelectScreen />);
+    expect((await findAllByText('Efectivo')).length).toBeGreaterThan(0);
+    expect((await findAllByText('Transferencia')).length).toBeGreaterThan(0);
   });
 
   test('Moto card uses motorbike glyph, not bicycle', async () => {
@@ -229,7 +227,7 @@ describe('VehicleSelectScreen fare estimation', () => {
     expect(queryByText('$4.200')).toBeNull();
 
     await act(async () => {
-      fireEvent.press(getByText('Continuar'));
+      fireEvent.press(getByText('Confirmar viaje'));
     });
 
     expect(mockNavigate).not.toHaveBeenCalled();
@@ -300,7 +298,7 @@ describe('VehicleSelectScreen fare estimation', () => {
     await findByText('$4.200');
 
     await act(async () => {
-      fireEvent.press(getByText('Continuar · $4.200'));
+      fireEvent.press(getByText('Confirmar viaje · $4.200'));
     });
 
     expect(mockRequestRide).toHaveBeenCalledWith({
@@ -334,7 +332,7 @@ describe('VehicleSelectScreen fare estimation', () => {
     await findByText('$4.200');
 
     await act(async () => {
-      fireEvent.press(getByText('Continuar · $4.200'));
+      fireEvent.press(getByText('Confirmar viaje · $4.200'));
     });
 
     expect(await findByText('Cuenta suspendida temporalmente')).toBeTruthy();

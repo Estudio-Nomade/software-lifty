@@ -1,4 +1,4 @@
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -6,9 +6,11 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { estimateFare, getDirections, requestRide } from '../api/passenger';
 import type { FareEstimate } from '../api/types';
 import { Button } from '../components/Button';
+import { IconButton } from '../components/IconButton';
 import { PassengerMap } from '../components/Map/PassengerMap';
 import type { MarkerData } from '../components/Map/mapHtml';
 import { RequestBlockedCard } from '../components/RequestBlockedCard';
+import { RideOptionRow } from '../components/RideOptionRow';
 import { useAppNavigation } from '../hooks/useAppNavigation';
 import { toMapCoordinate } from '../hooks/useLocation';
 import { API_DOWN_MESSAGE, API_DOWN_TITLE, isApiUnreachable } from '../lib/apiReachability';
@@ -22,25 +24,26 @@ import { type PaymentMethodType, usePaymentStore } from '../store/paymentStore';
 import { theme } from '../theme';
 import { formatCurrency, formatDistanceKm, formatDurationMin } from '../utils/formatters';
 
-type Vehicle =
-  | {
-      id: 'auto';
-      name: string;
-      iconSet: 'ion';
-      icon: keyof typeof Ionicons.glyphMap;
-      capacity: string;
-    }
-  | {
-      id: 'moto';
-      name: string;
-      iconSet: 'mci';
-      icon: keyof typeof MaterialCommunityIcons.glyphMap;
-      capacity: string;
-    };
+type VehicleId = 'auto' | 'moto';
 
-const VEHICLES: Vehicle[] = [
-  { id: 'auto', name: 'Auto', iconSet: 'ion', icon: 'car-outline', capacity: '4 pasajeros' },
-  { id: 'moto', name: 'Moto', iconSet: 'mci', icon: 'motorbike', capacity: '1 pasajero' },
+const VEHICLES: Array<{
+  id: VehicleId;
+  name: string;
+  capacity: string;
+  icon: { set: 'ion'; name: 'car-outline' } | { set: 'mci'; name: 'motorbike' };
+}> = [
+  {
+    id: 'auto',
+    name: 'Auto',
+    capacity: '4 pasajeros',
+    icon: { set: 'ion', name: 'car-outline' },
+  },
+  {
+    id: 'moto',
+    name: 'Moto',
+    capacity: '1 pasajero',
+    icon: { set: 'mci', name: 'motorbike' },
+  },
 ];
 
 const PAYMENT_OPTIONS: {
@@ -85,8 +88,8 @@ export function VehicleSelectScreen() {
   }>();
   const pickup = paramText(params.pickup);
   const destination = paramText(params.destination);
-  const [selected, setSelected] = useState<Vehicle['id']>('auto');
-  const [fares, setFares] = useState<Partial<Record<Vehicle['id'], FareEstimate>>>({});
+  const [selected, setSelected] = useState<VehicleId>('auto');
+  const [fares, setFares] = useState<Partial<Record<VehicleId, FareEstimate>>>({});
   const [route, setRoute] = useState<RoutePreview | null>(null);
   const [routeStatus, setRouteStatus] = useState<RouteStatus>('idle');
   const [loading, setLoading] = useState(false);
@@ -138,11 +141,11 @@ export function VehicleSelectScreen() {
         setRouteStatus('error');
       }
 
-      const next: Partial<Record<Vehicle['id'], FareEstimate>> = {};
+      const next: Partial<Record<VehicleId, FareEstimate>> = {};
       let anyFareFailed = false;
       const failReasons: unknown[] = [];
       fareResults.forEach((result, index) => {
-        const id: Vehicle['id'] = index === 0 ? 'auto' : 'moto';
+        const id: VehicleId = index === 0 ? 'auto' : 'moto';
         if (result.status === 'fulfilled') {
           next[id] = result.value;
         } else {
@@ -154,9 +157,6 @@ export function VehicleSelectScreen() {
 
       setFares(next);
 
-      // One Alert only — never spam auto+moto.
-      // Directions-only failures use the route chip; do not claim "API down"
-      // when fares still succeeded (maps provider hiccup ≠ Lifty host dead).
       if (anyFareFailed) {
         if (failReasons.some(isApiUnreachable)) {
           Alert.alert(API_DOWN_TITLE, API_DOWN_MESSAGE);
@@ -180,8 +180,8 @@ export function VehicleSelectScreen() {
   const selectedEstimate = fares[selected];
   const continueLabel =
     selectedEstimate != null && Number.isFinite(selectedEstimate.fare)
-      ? `Continuar · ${formatCurrency(selectedEstimate.fare)}`
-      : 'Continuar';
+      ? `Confirmar viaje · ${formatCurrency(selectedEstimate.fare)}`
+      : 'Confirmar viaje';
 
   const summaryDistanceKm =
     route?.distance_km ?? fares.auto?.distance_km ?? fares.moto?.distance_km ?? null;
@@ -207,8 +207,8 @@ export function VehicleSelectScreen() {
     ];
   }, [coords]);
 
-  const mapCenter = useMemo((): [number, number] => {
-    if (!coords) return [0, 0];
+  const mapCenter = useMemo((): [number, number] | null => {
+    if (!coords) return null;
     return toMapCoordinate(
       (coords.origin_lat + coords.dest_lat) / 2,
       (coords.origin_lng + coords.dest_lng) / 2,
@@ -260,131 +260,108 @@ export function VehicleSelectScreen() {
     return '—';
   })();
 
+  const paymentTitle =
+    PAYMENT_OPTIONS.find((o) => o.type === selectedPaymentType)?.title ?? 'Efectivo';
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.navbar}>
-        <TouchableOpacity onPress={goBack} style={styles.navBtn}>
-          <Ionicons name="close" size={24} color={theme.colors.primary} />
-        </TouchableOpacity>
-      </View>
-
       <View style={styles.mapContainer}>
-        <PassengerMap
-          centerCoordinate={mapCenter}
-          userLocation={null}
-          followUserLocation={false}
-          markers={mapMarkers}
-          routeLine={route?.line ?? []}
-          style={styles.mapFill}
-        />
-      </View>
+        {mapCenter ? (
+          <PassengerMap
+            centerCoordinate={mapCenter}
+            userLocation={null}
+            followUserLocation={false}
+            markers={mapMarkers}
+            routeLine={route?.line ?? []}
+            style={styles.mapFill}
+            bottomControlsOffset={12}
+          />
+        ) : (
+          <View style={[styles.mapFill, styles.mapPlaceholder]} />
+        )}
 
-      <View style={styles.routeSummary}>
-        <View style={styles.routeChip}>
-          <Ionicons name="navigate-outline" size={14} color={theme.colors.primary} />
-          <Text style={styles.routeChipText}>{routeChipLabel}</Text>
-        </View>
-        <View style={styles.routeAddrs}>
-          <Ionicons name="location-outline" size={16} color={theme.colors.deepBlue} />
-          <Text style={styles.routeAddr} numberOfLines={1}>
-            {pickup || 'Origen'}
-          </Text>
-          <Ionicons name="arrow-forward" size={14} color={theme.colors.mediumGray} />
-          <Ionicons name="flag-outline" size={16} color={theme.colors.dangerRed} />
-          <Text style={styles.routeAddr} numberOfLines={1}>
-            {destination || 'Destino'}
-          </Text>
+        <View style={[styles.topChrome, { paddingTop: theme.spacing.sm }]}>
+          <IconButton icon="chevron-back" onPress={goBack} accessibilityLabel="Volver" />
+          <View style={styles.routeChip}>
+            <Ionicons name="navigate-outline" size={14} color={theme.colors.primary} />
+            <Text style={styles.routeChipText}>{routeChipLabel}</Text>
+          </View>
+          <View style={styles.topSpacer} />
         </View>
       </View>
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={[
-          styles.scrollContent,
-          {
-            paddingBottom: Math.max(insets.bottom, theme.spacing.xl) + theme.spacing.md,
-          },
-        ]}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={styles.sectionTitle}>Seleccioná tu vehículo</Text>
+      <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, theme.spacing.md) }]}>
+        <View style={styles.handle} />
 
-        {VEHICLES.map((v) => {
-          const estimate = fares[v.id];
-          const cardKm = route?.distance_km ?? estimate?.distance_km;
-          return (
-            <TouchableOpacity
-              key={v.id}
-              style={[styles.vehicleCard, selected === v.id && styles.vehicleSelected]}
-              onPress={() => setSelected(v.id)}
-            >
-              {v.iconSet === 'mci' ? (
-                <MaterialCommunityIcons name={v.icon} size={28} color={theme.colors.deepBlue} />
-              ) : (
-                <Ionicons name={v.icon} size={28} color={theme.colors.deepBlue} />
-              )}
-              <View style={styles.vehicleInfo}>
-                <Text style={styles.vehicleName}>{v.name}</Text>
-                <View style={styles.vehicleMeta}>
-                  <View style={styles.metaItem}>
-                    <Ionicons name="time-outline" size={12} color={theme.colors.mediumGray} />
-                    <Text style={styles.vehicleDetail}>
-                      {estimate ? formatDurationMin(estimate.duration_min) : '—'}
-                    </Text>
-                  </View>
-                  {cardKm != null ? (
-                    <View style={styles.metaItem}>
-                      <Ionicons name="resize-outline" size={12} color={theme.colors.mediumGray} />
-                      <Text style={styles.vehicleDetail}>{formatDistanceKm(cardKm)}</Text>
-                    </View>
-                  ) : null}
-                  <Text style={styles.vehicleDetail}>{v.capacity}</Text>
-                </View>
-              </View>
-              <Text style={styles.vehiclePrice}>
-                {estimate ? formatCurrency(estimate.fare) : '—'}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
+        <View style={styles.routeBlock}>
+          <View style={styles.routeDots}>
+            <View style={styles.dotOrigin} />
+            <View style={styles.routeLine} />
+            <View style={styles.dotDest} />
+          </View>
+          <View style={styles.routeTexts}>
+            <Text style={styles.routeAddr} numberOfLines={1}>
+              {pickup || 'Origen'}
+            </Text>
+            <Text style={styles.routeAddr} numberOfLines={1}>
+              {destination || 'Destino'}
+            </Text>
+          </View>
+        </View>
 
-        <View style={styles.footer}>
-          {destination ? (
-            <View style={styles.footerRow}>
-              <Ionicons name="navigate-outline" size={16} color={theme.colors.mediumGray} />
-              <Text style={styles.footerLabel}>Hacia</Text>
-              <Text style={styles.footerAddr} numberOfLines={1}>
-                {destination}
-              </Text>
+        <Text style={styles.sectionTitle}>Elegí tu viaje</Text>
+
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {VEHICLES.map((v) => {
+            const estimate = fares[v.id];
+            return (
+              <RideOptionRow
+                key={v.id}
+                title={v.name}
+                capacityLabel={v.capacity}
+                etaLabel={estimate ? formatDurationMin(estimate.duration_min) : undefined}
+                priceLabel={estimate ? formatCurrency(estimate.fare) : '—'}
+                selected={selected === v.id}
+                onPress={() => setSelected(v.id)}
+                icon={v.icon}
+              />
+            );
+          })}
+
+          <View style={styles.paymentRow}>
+            <View style={styles.paymentInfo}>
+              <Ionicons
+                name={selectedPaymentType === 'cash' ? 'cash-outline' : 'business-outline'}
+                size={18}
+                color={theme.colors.deepBlue}
+              />
+              <Text style={styles.paymentLabel}>{paymentTitle}</Text>
             </View>
-          ) : null}
-
-          <Text style={styles.paymentTitle}>Forma de pago</Text>
-          <View style={styles.paymentOptions}>
-            {PAYMENT_OPTIONS.map((opt) => {
-              const active = selectedPaymentType === opt.type;
-              return (
-                <TouchableOpacity
-                  key={opt.id}
-                  style={[styles.paymentChip, active && styles.paymentChipActive]}
-                  onPress={() => selectPayment(opt.type)}
-                  activeOpacity={0.85}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: active }}
-                  accessibilityLabel={opt.title}
-                >
-                  <Ionicons
-                    name={opt.icon}
-                    size={20}
-                    color={active ? theme.colors.white : theme.colors.deepBlue}
-                  />
-                  <Text style={[styles.paymentChipText, active && styles.paymentChipTextActive]}>
-                    {opt.title}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+            <View style={styles.paymentOptions}>
+              {PAYMENT_OPTIONS.map((opt) => {
+                const active = selectedPaymentType === opt.type;
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    style={[styles.paymentChip, active && styles.paymentChipActive]}
+                    onPress={() => selectPayment(opt.type)}
+                    activeOpacity={0.85}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={opt.title}
+                  >
+                    <Text style={[styles.paymentChipText, active && styles.paymentChipTextActive]}>
+                      {opt.title}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
 
           {blocked ? (
@@ -394,20 +371,20 @@ export function VehicleSelectScreen() {
               onOpenSupport={() => navigate('Support')}
             />
           ) : null}
+        </ScrollView>
 
-          <Button
-            variant="cta"
-            onPress={() => {
-              void handleContinue();
-            }}
-            loading={loading}
-            disabled={!selectedEstimate || loading}
-            style={styles.solicitarBtn}
-          >
-            {continueLabel}
-          </Button>
-        </View>
-      </ScrollView>
+        <Button
+          variant="cta"
+          onPress={() => {
+            void handleContinue();
+          }}
+          loading={loading}
+          disabled={!selectedEstimate || loading}
+          style={styles.solicitarBtn}
+        >
+          {continueLabel}
+        </Button>
+      </View>
     </SafeAreaView>
   );
 }
@@ -417,150 +394,134 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.background,
   },
-  navbar: {
-    height: theme.dimensions.navbarHeight,
-    backgroundColor: theme.colors.white,
-    justifyContent: 'center',
-    paddingHorizontal: theme.spacing.md,
-  },
-  navBtn: {
-    alignSelf: 'flex-start',
-    padding: theme.spacing.sm,
-  },
   mapContainer: {
-    minHeight: 280,
-    height: '38%',
+    flex: 1,
+    minHeight: 220,
     backgroundColor: theme.colors.background,
   },
   mapFill: {
     flex: 1,
   },
-  routeSummary: {
-    backgroundColor: theme.colors.white,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm,
-    gap: theme.spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.lightGray,
+  mapPlaceholder: {
+    backgroundColor: theme.colors.surfaceMuted,
   },
-  routeChip: {
-    alignSelf: 'flex-start',
+  topChrome: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
     flexDirection: 'row',
     alignItems: 'center',
+    paddingHorizontal: theme.spacing.md,
+    gap: theme.spacing.sm,
+    zIndex: 12,
+  },
+  topSpacer: {
+    width: theme.dimensions.iconButton,
+  },
+  routeChip: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    backgroundColor: theme.colors.surfaceMuted,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 6,
+    backgroundColor: theme.colors.surface,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: 10,
     borderRadius: theme.radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    ...theme.elevation.float,
   },
   routeChipText: {
     fontSize: theme.fontSize.sm,
     fontFamily: theme.fontFamily.semibold,
     color: theme.colors.deepBlue,
   },
-  routeAddrs: {
+  sheet: {
+    backgroundColor: theme.colors.surface,
+    borderTopLeftRadius: theme.radius.xl,
+    borderTopRightRadius: theme.radius.xl,
+    paddingHorizontal: theme.spacing.md,
+    paddingTop: theme.spacing.sm,
+    maxHeight: '58%',
+    ...theme.elevation.sheet,
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: theme.colors.surfaceMuted,
+    marginBottom: theme.spacing.md,
+  },
+  routeBlock: {
     flexDirection: 'row',
+    gap: theme.spacing.md,
+    marginBottom: theme.spacing.md,
+    paddingHorizontal: theme.spacing.xs,
+  },
+  routeDots: {
+    width: 14,
     alignItems: 'center',
-    gap: theme.spacing.sm,
+    paddingVertical: 4,
+  },
+  dotOrigin: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: theme.colors.primary,
+  },
+  routeLine: {
+    flex: 1,
+    width: 2,
+    backgroundColor: theme.colors.borderStrong,
+    marginVertical: 4,
+  },
+  dotDest: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: theme.colors.deepBlue,
+  },
+  routeTexts: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'space-between',
+    gap: theme.spacing.md,
   },
   routeAddr: {
     fontSize: theme.fontSize.sm,
-    fontFamily: theme.fontFamily.regular,
+    fontFamily: theme.fontFamily.medium,
     color: theme.colors.deepBlue,
-    flex: 1,
-    minWidth: 0,
-  },
-  scroll: {
-    flex: 1,
-    backgroundColor: theme.colors.white,
-    borderTopLeftRadius: theme.radius.lg,
-    borderTopRightRadius: theme.radius.lg,
-  },
-  scrollContent: {
-    padding: theme.spacing.md,
-    gap: theme.spacing.sm,
   },
   sectionTitle: {
-    fontSize: theme.fontSize.md,
+    fontSize: theme.fontSize.xl,
     fontFamily: theme.fontFamily.bold,
     color: theme.colors.deepBlue,
+    letterSpacing: -0.3,
     marginBottom: theme.spacing.sm,
   },
-  vehicleCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 72,
-    backgroundColor: theme.colors.white,
-    borderRadius: theme.radius.md,
-    borderWidth: 1,
-    borderColor: theme.colors.lightGray,
-    padding: theme.spacing.md,
-    gap: theme.spacing.md,
+  scroll: {
+    flexGrow: 0,
   },
-  vehicleSelected: {
-    borderColor: theme.colors.primary,
-    borderWidth: 2,
-  },
-  vehicleInfo: {
-    flex: 1,
-    justifyContent: 'center',
-    gap: 2,
-  },
-  vehicleName: {
-    fontSize: theme.fontSize.md,
-    fontFamily: theme.fontFamily.bold,
-    color: theme.colors.deepBlue,
-  },
-  vehicleMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  scrollContent: {
     gap: theme.spacing.sm,
-    flexWrap: 'wrap',
+    paddingBottom: theme.spacing.sm,
   },
-  metaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  vehicleDetail: {
-    fontSize: theme.fontSize.xs,
-    fontFamily: theme.fontFamily.regular,
-    color: theme.colors.mediumGray,
-  },
-  vehiclePrice: {
-    fontSize: theme.fontSize.lg,
-    fontFamily: theme.fontFamily.bold,
-    color: theme.colors.primary,
-  },
-  footer: {
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.lightGray,
-    paddingTop: theme.spacing.md,
+  paymentRow: {
     marginTop: theme.spacing.sm,
     gap: theme.spacing.sm,
   },
-  footerRow: {
+  paymentInfo: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,
   },
-  footerLabel: {
-    fontSize: theme.fontSize.sm,
-    fontFamily: theme.fontFamily.medium,
-    color: theme.colors.mediumGray,
-  },
-  footerAddr: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: theme.fontSize.sm,
-    fontFamily: theme.fontFamily.regular,
-    color: theme.colors.mediumGray,
-  },
-  paymentTitle: {
+  paymentLabel: {
     fontSize: theme.fontSize.sm,
     fontFamily: theme.fontFamily.semibold,
     color: theme.colors.deepBlue,
-    marginTop: theme.spacing.xs,
   },
   paymentOptions: {
     flexDirection: 'row',
@@ -568,21 +529,18 @@ const styles = StyleSheet.create({
   },
   paymentChip: {
     flex: 1,
-    minHeight: 48,
-    flexDirection: 'row',
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.full,
     borderWidth: 1.5,
-    borderColor: theme.colors.lightGray,
-    backgroundColor: theme.colors.white,
+    borderColor: theme.colors.borderStrong,
+    backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 12,
   },
   paymentChipActive: {
     borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primary,
+    backgroundColor: theme.colors.primaryLight,
   },
   paymentChipText: {
     fontSize: theme.fontSize.sm,
@@ -590,10 +548,10 @@ const styles = StyleSheet.create({
     color: theme.colors.deepBlue,
   },
   paymentChipTextActive: {
-    color: theme.colors.white,
+    color: theme.colors.primary,
   },
   solicitarBtn: {
     width: '100%',
-    marginTop: theme.spacing.xs,
+    marginTop: theme.spacing.md,
   },
 });

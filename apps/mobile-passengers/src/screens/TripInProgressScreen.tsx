@@ -1,19 +1,26 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   BackHandler,
   Linking,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cancelRide, getActiveRide, getCancelPreview } from '../api/passenger';
+import type { TripStatus } from '../api/types';
 import { Avatar } from '../components/Avatar';
-import { Button } from '../components/Button';
+import { IconButton } from '../components/IconButton';
 import { PassengerMap } from '../components/Map/PassengerMap';
+import {
+  StatusTimeline,
+  type StatusTimelineStep,
+  type TimelineStepState,
+} from '../components/StatusTimeline';
 import { useAppNavigation } from '../hooks/useAppNavigation';
 import { useDriverRoute } from '../hooks/useDriverRoute';
 import { requestFreshPosition, toMapCoordinate, useLocation } from '../hooks/useLocation';
@@ -24,8 +31,49 @@ import { theme } from '../theme';
 
 const LIVE_STATUSES = ['accepted', 'en_route', 'waiting', 'in_trip'];
 
+function statusHeadline(status: TripStatus | string | undefined): string {
+  switch (status) {
+    case 'waiting':
+      return 'El conductor llegó';
+    case 'en_route':
+      return 'Tu conductor viene en camino';
+    case 'accepted':
+      return 'Conductor asignado';
+    case 'in_trip':
+      return 'Viaje en curso';
+    case 'completed':
+      return 'Viaje completado';
+    case 'request_received':
+    case 'offered':
+      return 'Buscando conductor';
+    default:
+      return 'Viaje en curso';
+  }
+}
+
+function buildTimeline(status: TripStatus | string | undefined): StatusTimelineStep[] {
+  const order = ['accepted', 'en_route', 'waiting', 'in_trip'] as const;
+  const labels: Record<(typeof order)[number], string> = {
+    accepted: 'Conductor asignado',
+    en_route: 'En camino a tu ubicación',
+    waiting: 'En el punto de encuentro',
+    in_trip: 'Viaje en curso',
+  };
+
+  const idx = order.indexOf(status as (typeof order)[number]);
+  const currentIdx = idx >= 0 ? idx : 0;
+
+  return order.map((id, i) => {
+    let state: TimelineStepState = 'upcoming';
+    if (i < currentIdx) state = 'done';
+    else if (i === currentIdx) state = 'current';
+    return { id, label: labels[id], state };
+  });
+}
+
 export function TripInProgressScreen() {
   const { navigate, replace } = useAppNavigation();
+  const insets = useSafeAreaInsets();
   const { current } = useLocation();
   const userId = useAuthStore((s) => s.userId);
   const activeTrip = useRideStore((s) => s.activeTrip);
@@ -112,7 +160,6 @@ export function TripInProgressScreen() {
       const sameCoords =
         prevLoc != null && prevLoc.lat === t.driver_lat && prevLoc.lng === t.driver_lng;
       if (!sameCoords) {
-        // Poll has no heading — keep realtime heading if present.
         store.setDriverLocation({
           lat: t.driver_lat,
           lng: t.driver_lng,
@@ -150,7 +197,7 @@ export function TripInProgressScreen() {
     }
     try {
       const preview = await getCancelPreview(trip.id).catch(() => ({
-        copy: '¿Confirmas la cancelación?',
+        copy: '¿Confirmás la cancelación?',
         can_cancel: true,
       }));
       Alert.alert('Cancelar viaje', preview.copy, [
@@ -183,6 +230,13 @@ export function TripInProgressScreen() {
   const passengerCoord: [number, number] | null = current
     ? toMapCoordinate(current.lat, current.lng)
     : null;
+
+  const originCoord: [number, number] | null =
+    trip?.origin_lat != null && trip?.origin_lng != null
+      ? [trip.origin_lng, trip.origin_lat]
+      : null;
+
+  const mapCenter = driverCoord ?? passengerCoord ?? originCoord;
 
   const routeTargetLat =
     trip?.status === 'in_trip'
@@ -236,107 +290,142 @@ export function TripInProgressScreen() {
 
   const vehicleLabel =
     [trip?.vehicle_brand, trip?.vehicle_model].filter(Boolean).join(' ') || 'Vehículo';
-
-  const statusLabel = (() => {
-    switch (trip?.status) {
-      case 'waiting':
-        return 'El conductor llegó';
-      case 'en_route':
-        return 'Tu conductor viene en camino';
-      case 'accepted':
-        return 'Conductor asignado';
-      case 'in_trip':
-        return 'Viaje en curso';
-      case 'completed':
-        return 'Viaje completado';
-      case 'request_received':
-      case 'offered':
-        return 'Buscando conductor';
-      default:
-        return 'Viaje en curso';
-    }
-  })();
-
+  const vehicleColor = trip?.vehicle_color?.trim();
+  const statusLabel = statusHeadline(trip?.status);
   const showVerificationCode = Boolean(trip?.verification_code);
+  const canCancel =
+    trip?.status === 'accepted' || trip?.status === 'en_route' || trip?.status === 'waiting';
+  const timeline = useMemo(() => buildTimeline(trip?.status), [trip?.status]);
+  const ratingLabel =
+    trip?.driver_rating != null && Number.isFinite(trip.driver_rating)
+      ? `⭐ ${trip.driver_rating}`
+      : null;
+
+  const peeker = statusLabel;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.mapArea}>
-        <PassengerMap
-          centerCoordinate={driverCoord ?? passengerCoord ?? [0, 0]}
-          followUserLocation={false}
-          userLocation={null}
-          markers={markers}
-          routeLine={routeCoords.length > 0 ? routeCoords : undefined}
-          recenterKey={recenterKey}
-          style={styles.mapFill}
+        {mapCenter ? (
+          <PassengerMap
+            centerCoordinate={mapCenter}
+            followUserLocation={false}
+            userLocation={null}
+            markers={markers}
+            routeLine={routeCoords.length > 0 ? routeCoords : undefined}
+            recenterKey={recenterKey}
+            style={styles.mapFill}
+            bottomControlsOffset={8}
+          />
+        ) : (
+          <View style={[styles.mapFill, styles.mapPlaceholder]} />
+        )}
+
+        <View style={styles.topChrome}>
+          <View style={styles.statusPill}>
+            <View style={styles.statusDot} />
+            <Text style={styles.statusPillText} numberOfLines={1}>
+              {peeker}
+            </Text>
+          </View>
+        </View>
+
+        <IconButton
+          icon="locate-outline"
+          accessibilityLabel="Centrar mapa"
+          onPress={() => {
+            void requestFreshPosition().finally(() => setRecenterKey((k) => k + 1));
+          }}
+          style={styles.recenterButton}
         />
       </View>
 
-      <TouchableOpacity
-        style={styles.recenterButton}
-        onPress={() => {
-          void requestFreshPosition().finally(() => setRecenterKey((k) => k + 1));
-        }}
-        accessibilityLabel="Centrar mi ubicación"
-      >
-        <Ionicons name="locate-outline" size={22} color={theme.colors.deepBlue} />
-      </TouchableOpacity>
+      <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, theme.spacing.md) }]}>
+        <View style={styles.handle} />
 
-      <View style={styles.content}>
-        <View style={styles.driverCard}>
-          <View style={styles.driverAvatar}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.sheetContent}
+        >
+          <View style={styles.driverRow}>
             <Avatar uri={trip?.driver_avatar_url} name={trip?.driver_name ?? ''} size={56} />
-          </View>
-          <View style={styles.driverInfo}>
-            <Text style={styles.statusText}>{statusLabel}</Text>
-            <Text style={styles.driverName}>{trip?.driver_name ?? 'Tu conductor'}</Text>
-            <View style={styles.vehicleRow}>
-              {trip?.driver_rating != null ? (
-                <Text style={styles.vehicleDetail}>⭐ {trip.driver_rating}</Text>
-              ) : null}
-              <Text style={styles.vehicleDetail}>{vehicleLabel}</Text>
-              {trip?.vehicle_plate ? (
-                <Text style={styles.vehicleDetail}>{trip.vehicle_plate}</Text>
-              ) : null}
+            <View style={styles.driverInfo}>
+              <Text style={styles.statusText}>{statusLabel}</Text>
+              <Text style={styles.driverName}>{trip?.driver_name ?? 'Tu conductor'}</Text>
+              <View style={styles.metaRow}>
+                {ratingLabel ? <Text style={styles.metaText}>{ratingLabel}</Text> : null}
+                <Text style={styles.metaText}>{vehicleLabel}</Text>
+                {vehicleColor ? <Text style={styles.metaText}>{vehicleColor}</Text> : null}
+                {trip?.vehicle_plate ? (
+                  <Text style={styles.metaText}>{trip.vehicle_plate}</Text>
+                ) : null}
+              </View>
             </View>
           </View>
-        </View>
 
-        {showVerificationCode ? (
-          <View style={styles.codeCard} accessibilityLabel="Código de verificación">
-            <Text style={styles.codeLabel}>Código de verificación</Text>
-            <Text style={styles.codeValue}>{trip?.verification_code}</Text>
-            <Text style={styles.codeHint}>Dale este código al conductor para iniciar</Text>
+          {showVerificationCode ? (
+            <View style={styles.codeCard} accessibilityLabel="Código de verificación">
+              <Text style={styles.codeLabel}>Código de verificación</Text>
+              <Text style={styles.codeValue}>{trip?.verification_code}</Text>
+              <Text style={styles.codeHint}>Dale este código al conductor para iniciar</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.actions}>
+            <ActionCircle
+              icon="chatbubble-ellipses-outline"
+              label="Mensaje"
+              onPress={() => navigate('Chat')}
+            />
+            {trip?.driver_phone ? (
+              <ActionCircle
+                icon="call-outline"
+                label="Llamar"
+                onPress={() => {
+                  Linking.openURL(`tel:${trip.driver_phone}`).catch(() => {});
+                }}
+              />
+            ) : null}
+            {canCancel ? (
+              <ActionCircle icon="close-outline" label="Cancelar" danger onPress={handleCancel} />
+            ) : null}
           </View>
-        ) : null}
 
-        <View style={styles.actions}>
-          <Button variant="secondary" onPress={() => navigate('Chat')} style={styles.actionBtn}>
-            💬 Chat
-          </Button>
-          <Button
-            variant="secondary"
-            onPress={() => {
-              if (trip?.driver_phone) {
-                Linking.openURL(`tel:${trip.driver_phone}`).catch(() => {});
-              }
-            }}
-            style={styles.actionBtn}
-          >
-            📞 Llamar
-          </Button>
-        </View>
-
-        {trip?.status === 'accepted' ||
-        trip?.status === 'en_route' ||
-        trip?.status === 'waiting' ? (
-          <Button variant="danger" onPress={handleCancel} style={styles.cancelBtn}>
-            CANCELAR VIAJE
-          </Button>
-        ) : null}
+          <StatusTimeline steps={timeline} />
+        </ScrollView>
       </View>
     </SafeAreaView>
+  );
+}
+
+function ActionCircle({
+  icon,
+  label,
+  onPress,
+  danger,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  onPress: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <TouchableOpacity
+      style={styles.actionItem}
+      onPress={onPress}
+      activeOpacity={0.85}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      <View style={[styles.actionCircle, danger && styles.actionCircleDanger]}>
+        <Ionicons
+          name={icon}
+          size={22}
+          color={danger ? theme.colors.dangerRed : theme.colors.deepBlue}
+        />
+      </View>
+      <Text style={[styles.actionLabel, danger && styles.actionLabelDanger]}>{label}</Text>
+    </TouchableOpacity>
   );
 }
 
@@ -349,42 +438,80 @@ const styles = StyleSheet.create({
   mapFill: {
     flex: 1,
   },
+  mapPlaceholder: {
+    backgroundColor: theme.colors.surfaceMuted,
+  },
+  topChrome: {
+    position: 'absolute',
+    top: theme.spacing.md,
+    left: theme.spacing.md,
+    right: theme.spacing.md + 52,
+    zIndex: 10,
+  },
+  statusPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: theme.colors.surface,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: 10,
+    borderRadius: theme.radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    ...theme.elevation.float,
+    maxWidth: '100%',
+  },
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: theme.colors.primary,
+  },
+  statusPillText: {
+    fontSize: theme.fontSize.sm,
+    fontFamily: theme.fontFamily.semibold,
+    color: theme.colors.deepBlue,
+  },
   recenterButton: {
     position: 'absolute',
     top: theme.spacing.md,
     right: theme.spacing.md,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: theme.colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...theme.shadows.card,
     zIndex: 10,
   },
-  content: {
-    backgroundColor: theme.colors.white,
-    borderTopLeftRadius: theme.radius.lg,
-    borderTopRightRadius: theme.radius.lg,
-    padding: theme.spacing.lg,
-    gap: theme.spacing.md,
+  sheet: {
+    backgroundColor: theme.colors.surface,
+    borderTopLeftRadius: theme.radius.xl,
+    borderTopRightRadius: theme.radius.xl,
+    paddingHorizontal: theme.spacing.md,
+    paddingTop: theme.spacing.sm,
+    maxHeight: '48%',
+    ...theme.elevation.sheet,
   },
-  driverCard: {
+  handle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: theme.colors.surfaceMuted,
+    marginBottom: theme.spacing.md,
+  },
+  sheetContent: {
+    gap: theme.spacing.md,
+    paddingBottom: theme.spacing.sm,
+  },
+  driverRow: {
     flexDirection: 'row',
     gap: theme.spacing.md,
     alignItems: 'center',
   },
-  driverAvatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: theme.colors.surfaceMuted,
-    justifyContent: 'center',
-    alignItems: 'center',
+  driverInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
-  driverInfo: { flex: 1, gap: 2 },
   statusText: {
-    fontSize: theme.fontSize.sm,
+    fontSize: theme.fontSize.xs,
     fontFamily: theme.fontFamily.medium,
     color: theme.colors.primary,
   },
@@ -393,29 +520,42 @@ const styles = StyleSheet.create({
     fontFamily: theme.fontFamily.bold,
     color: theme.colors.deepBlue,
   },
-  vehicleRow: { flexDirection: 'row', gap: theme.spacing.sm },
-  vehicleDetail: {
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+    flexWrap: 'wrap',
+  },
+  ratingChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  metaText: {
     fontSize: theme.fontSize.xs,
     fontFamily: theme.fontFamily.regular,
     color: theme.colors.mediumGray,
+    flexShrink: 1,
   },
   codeCard: {
-    backgroundColor: theme.colors.surfaceMuted,
-    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.primaryLight,
+    borderRadius: theme.radius.lg,
     padding: theme.spacing.md,
     alignItems: 'center',
-    gap: theme.spacing.xs,
+    gap: 4,
+    borderWidth: 1,
+    borderColor: theme.colors.primaryMuted,
   },
   codeLabel: {
-    fontSize: theme.fontSize.sm,
+    fontSize: theme.fontSize.xs,
     fontFamily: theme.fontFamily.medium,
     color: theme.colors.mediumGray,
   },
   codeValue: {
-    fontSize: theme.fontSize['4xl'],
+    fontSize: theme.fontSize['3xl'],
     fontFamily: theme.fontFamily.bold,
     color: theme.colors.deepBlue,
-    letterSpacing: 8,
+    letterSpacing: 4,
   },
   codeHint: {
     fontSize: theme.fontSize.xs,
@@ -423,7 +563,36 @@ const styles = StyleSheet.create({
     color: theme.colors.mediumGray,
     textAlign: 'center',
   },
-  actions: { flexDirection: 'row', gap: theme.spacing.md },
-  actionBtn: { flex: 1 },
-  cancelBtn: { width: '100%' },
+  actions: {
+    flexDirection: 'row',
+    justifyContent: 'space-evenly',
+    paddingVertical: theme.spacing.xs,
+  },
+  actionItem: {
+    alignItems: 'center',
+    gap: 6,
+    minWidth: 72,
+  },
+  actionCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.colors.surfaceMuted,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+  },
+  actionCircleDanger: {
+    backgroundColor: 'rgba(229, 57, 53, 0.08)',
+    borderColor: 'rgba(229, 57, 53, 0.2)',
+  },
+  actionLabel: {
+    fontSize: theme.fontSize.xs,
+    fontFamily: theme.fontFamily.medium,
+    color: theme.colors.deepBlue,
+  },
+  actionLabelDanger: {
+    color: theme.colors.dangerRed,
+  },
 });

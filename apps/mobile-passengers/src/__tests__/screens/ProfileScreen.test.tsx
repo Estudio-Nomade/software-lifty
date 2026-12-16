@@ -1,3 +1,14 @@
+jest.mock('@expo/vector-icons', () => {
+  const React = require('react');
+  const { Text } = require('react-native');
+  return {
+    Ionicons: (props: { name?: string; accessibilityLabel?: string }) =>
+      React.createElement(Text, {
+        accessibilityLabel: props.accessibilityLabel ?? props.name ?? 'icon',
+      }),
+  };
+});
+
 import { act, fireEvent, render } from '@testing-library/react-native';
 import React from 'react';
 import { Alert, Linking } from 'react-native';

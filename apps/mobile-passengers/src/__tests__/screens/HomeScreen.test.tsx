@@ -11,7 +11,7 @@ jest.mock('@expo/vector-icons', () => {
 
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import React from 'react';
-import { geocodeAddress, getServiceAreaStatus } from '../../api/passenger';
+import { geocodeAddress, getRideHistory, getServiceAreaStatus } from '../../api/passenger';
 import { useLocation, requestFreshPosition } from '../../hooks/useLocation';
 import { HomeScreen } from '../../screens/HomeScreen';
 import {
@@ -22,9 +22,20 @@ import { SEED_FAVORITES, useFavoritesStore } from '../../store/favoritesStore';
 import { useLocationStore } from '../../store/locationStore';
 import { resolveAddressLabel } from '../../utils/resolveAddressLabel';
 
-jest.mock('expo-router', () => ({
-  useFocusEffect: jest.fn(),
-}));
+jest.mock('expo-router', () => {
+  const React = require('react');
+  return {
+    // Run once on mount (like first focus); avoid re-firing when callback identity churns.
+    useFocusEffect: (cb: () => void | (() => void)) => {
+      const cbRef = React.useRef(cb);
+      cbRef.current = cb;
+      React.useEffect(() => {
+        const cleanup = cbRef.current();
+        return typeof cleanup === 'function' ? cleanup : undefined;
+      }, []);
+    },
+  };
+});
 
 jest.mock('expo-location', () => ({
   requestForegroundPermissionsAsync: jest.fn().mockResolvedValue({ status: 'denied' }),
@@ -59,6 +70,7 @@ jest.mock('../../hooks/usePlaceAutocomplete', () => ({
 jest.mock('../../api/passenger', () => ({
   getActiveRide: jest.fn().mockResolvedValue(null),
   getProfile: jest.fn().mockResolvedValue(null),
+  getRideHistory: jest.fn().mockResolvedValue([]),
   getServiceAreaStatus: jest.fn().mockResolvedValue({ inside: true, markets: [] }),
   geocodeAddress: jest.fn(),
   reverseGeocode: jest.fn().mockResolvedValue({
@@ -73,8 +85,9 @@ jest.mock('../../components/Map/PassengerMap', () => ({
 }));
 
 const mockNavigate = jest.fn();
+const mockReplace = jest.fn();
 jest.mock('../../hooks/useAppNavigation', () => ({
-  useAppNavigation: () => ({ navigate: mockNavigate, replace: jest.fn() }),
+  useAppNavigation: () => ({ navigate: mockNavigate, replace: mockReplace }),
 }));
 
 const mockUseLocation = useLocation as unknown as jest.Mock;
@@ -82,10 +95,11 @@ const mockGeocodeAddress = geocodeAddress as unknown as jest.Mock;
 const mockRequestFresh = requestFreshPosition as unknown as jest.Mock;
 const mockResolveLabel = resolveAddressLabel as unknown as jest.Mock;
 const mockGetServiceAreaStatus = getServiceAreaStatus as unknown as jest.Mock;
+const mockGetRideHistory = getRideHistory as unknown as jest.Mock;
 
 async function openSearch() {
   const utils = await render(<HomeScreen />);
-  await fireEvent.press(utils.getByText('¿A dónde vas?'));
+  await fireEvent.press(utils.getByLabelText('¿A dónde vamos?'));
   return utils;
 }
 
@@ -612,6 +626,59 @@ describe('HomeScreen favorite chip focused field', () => {
   });
 });
 
+describe('HomeScreen headline after first trip', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useLocationStore.setState({
+      current: null,
+      permissionGranted: false,
+      locationError: null,
+    });
+    mockRequestFresh.mockResolvedValue(null);
+    mockResolveLabel.mockResolvedValue('Mi ubicación actual');
+    mockUseLocation.mockReturnValue({
+      current: null,
+      locationError: null,
+      refresh: jest.fn().mockResolvedValue(null),
+    });
+    mockGetRideHistory.mockResolvedValue([]);
+  });
+
+  test('completed trip history → Listo para el próximo', async () => {
+    mockGetRideHistory.mockResolvedValue([{ id: 't1', status: 'completed' }]);
+
+    const { getByText } = await render(<HomeScreen />);
+
+    await waitFor(() => {
+      expect(getByText('Listo para el próximo')).toBeTruthy();
+    });
+    expect(mockGetRideHistory).toHaveBeenCalledWith(1, 5);
+  });
+
+  test('empty or only cancelled → Tu próximo viaje', async () => {
+    mockGetRideHistory.mockResolvedValue([{ id: 't1', status: 'cancelled' }]);
+
+    const { getByText, queryByText } = await render(<HomeScreen />);
+
+    await waitFor(() => {
+      expect(mockGetRideHistory).toHaveBeenCalled();
+    });
+    expect(getByText('Tu próximo viaje')).toBeTruthy();
+    expect(queryByText('Listo para el próximo')).toBeNull();
+  });
+
+  test('history reject → no crash, first-trip copy', async () => {
+    mockGetRideHistory.mockRejectedValue(new Error('network'));
+
+    const { getByText } = await render(<HomeScreen />);
+
+    await waitFor(() => {
+      expect(mockGetRideHistory).toHaveBeenCalled();
+    });
+    expect(getByText('Tu próximo viaje')).toBeTruthy();
+  });
+});
+
 describe('HomeScreen out-of-service banner (Home + Buscar)', () => {
   const outsideFix = { lat: -34.6, lng: -58.4, accuracy: 12 };
 
@@ -668,17 +735,19 @@ describe('HomeScreen out-of-service banner (Home + Buscar)', () => {
     expect(second.queryByText(/Todavía no estamos en tu zona/i)).toBeNull();
 
     // Open Buscar — request-time reminder (no X; always visible while outside).
-    await fireEvent.press(second.getByText('¿A dónde vas?'));
+    await fireEvent.press(second.getByLabelText('¿A dónde vamos?'));
     await waitFor(() => {
       expect(second.getByText(/Todavía no estamos en tu zona/i)).toBeTruthy();
     });
     expect(second.queryByLabelText('Entendido')).toBeNull();
 
-    // Close + reopen Buscar — still there every request attempt.
+    // Close Buscar — back to collapsed home (map OOF stays dismissed this session).
     await fireEvent.press(second.getByLabelText('Cerrar búsqueda'));
-    await fireEvent.press(second.getByText('¿A dónde vas?'));
     await waitFor(() => {
-      expect(second.getByText(/Todavía no estamos en tu zona/i)).toBeTruthy();
+      expect(second.queryByLabelText('Cerrar búsqueda')).toBeNull();
+      expect(second.getByLabelText('¿A dónde vamos?')).toBeTruthy();
+      // Home map banner stays dismissed after Buscar session.
+      expect(second.queryByText(/Todavía no estamos en tu zona/i)).toBeNull();
     });
   });
 });

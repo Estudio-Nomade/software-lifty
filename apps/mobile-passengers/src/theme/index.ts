@@ -4,6 +4,8 @@
  */
 const brand = {
   primary: '#00C2B3',
+  primaryLight: '#E6F9F7',
+  primaryMuted: 'rgba(0, 194, 179, 0.14)',
   deepBlue: '#0D2B45',
   lightGray: '#F1F4F6',
   mediumGray: '#A8B1BA',
@@ -13,11 +15,14 @@ const brand = {
   background: '#EEF7F6',
   surface: '#FFFFFF',
   surfaceMuted: '#E3F0EE',
+  border: 'rgba(13, 43, 69, 0.08)',
+  borderStrong: 'rgba(13, 43, 69, 0.14)',
   black: '#000000',
   dangerRed: '#E53935',
   amber: '#FFB020',
   success: '#34C759',
   warning: '#FFB020',
+  overlay: 'rgba(13, 43, 69, 0.28)',
 } as const;
 
 export const theme = {
@@ -25,7 +30,11 @@ export const theme = {
     /** @deprecated prefer `primary` */
     turquoise: brand.primary,
     primary: brand.primary,
+    primaryLight: brand.primaryLight,
+    primaryMuted: brand.primaryMuted,
     deepBlue: brand.deepBlue,
+    textPrimary: brand.deepBlue,
+    textSecondary: brand.mediumGray,
     lightGray: brand.lightGray,
     mediumGray: brand.mediumGray,
     tagline: brand.tagline,
@@ -33,11 +42,14 @@ export const theme = {
     background: brand.background,
     surface: brand.surface,
     surfaceMuted: brand.surfaceMuted,
+    border: brand.border,
+    borderStrong: brand.borderStrong,
     black: brand.black,
     dangerRed: brand.dangerRed,
     amber: brand.amber,
     success: brand.success,
     warning: brand.warning,
+    overlay: brand.overlay,
   },
   fontFamily: {
     regular: 'Inter_400Regular',
@@ -88,6 +100,7 @@ export const theme = {
     statusBarHeight: 44,
     screenWidth: 390,
     tabBarHeight: 72,
+    iconButton: 44,
   },
   shadows: {
     card: {
@@ -105,12 +118,36 @@ export const theme = {
       elevation: 4,
     },
   },
+  elevation: {
+    float: {
+      shadowColor: '#0D2B45',
+      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: 0.1,
+      shadowRadius: 24,
+      elevation: 10,
+    },
+    sheet: {
+      shadowColor: '#0D2B45',
+      shadowOffset: { width: 0, height: -8 },
+      shadowOpacity: 0.08,
+      shadowRadius: 20,
+      elevation: 16,
+    },
+  },
   fontStyles: {
     heading: {
       fontSize: 32,
       fontWeight: '700' as const,
       color: brand.deepBlue,
       letterSpacing: -0.5,
+    },
+    editorial: {
+      fontSize: 34,
+      fontWeight: '700' as const,
+      fontFamily: 'Inter_700Bold',
+      color: brand.deepBlue,
+      letterSpacing: -0.8,
+      lineHeight: 40,
     },
     subheading: {
       fontSize: 20,

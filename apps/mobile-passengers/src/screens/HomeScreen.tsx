@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { geocodeAddress, getActiveRide, getProfile } from '../api/passenger';
+import { geocodeAddress, getActiveRide, getProfile, getRideHistory } from '../api/passenger';
 import type { PlaceSuggestion } from '../api/types';
 import { BottomTabBar } from '../components/BottomTabBar';
 import { HomeHeader } from '../components/HomeHeader';
@@ -58,6 +58,8 @@ function metersBetween(a: { lat: number; lng: number }, b: { lat: number; lng: n
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+const COMPLETED_TRIP_CACHE_TTL_MS = 60_000;
+
 export function HomeScreen() {
   const { navigate, replace } = useAppNavigation();
   const insets = useSafeAreaInsets();
@@ -92,6 +94,9 @@ export function HomeScreen() {
   /** Monotonic id so only the latest GPS fill (autofill or Usar ubicación) may write state. */
   const gpsFillIdRef = useRef(0);
   const [serviceArea, setServiceArea] = useState<ServiceAreaStatus | null>(null);
+  /** null while loading → first-trip headline fallback */
+  const [hasCompletedTrip, setHasCompletedTrip] = useState<boolean | null>(null);
+  const completedTripCacheRef = useRef<{ value: boolean; at: number } | null>(null);
 
   const pickupAc = usePlaceAutocomplete(
     focusedField === 'pickup' && !pickupPicked ? pickupAddress : '',
@@ -147,6 +152,17 @@ export function HomeScreen() {
         // Force network so server-side fence changes re-arm Home X even if GPS stable.
         const status = await loadServiceArea({ force: true });
         if (!cancelled && status) applyServiceArea(status);
+
+        const cached = completedTripCacheRef.current;
+        const cacheFresh = cached != null && Date.now() - cached.at < COMPLETED_TRIP_CACHE_TTL_MS;
+        if (cacheFresh) {
+          if (!cancelled) setHasCompletedTrip(cached.value);
+        } else {
+          const trips = await getRideHistory(1, 5).catch(() => null);
+          const done = !!trips?.some((t) => t.status === 'completed' || t.status === 'rated');
+          completedTripCacheRef.current = { value: done, at: Date.now() };
+          if (!cancelled) setHasCompletedTrip(done);
+        }
 
         const trip = await getActiveRide().catch(() => null);
         if (cancelled || !trip) return;
@@ -516,7 +532,7 @@ export function HomeScreen() {
           </View>
         ) : (
           <View style={styles.collapsed}>
-            <HomeHeader />
+            <HomeHeader hasCompletedTrip={hasCompletedTrip} />
 
             <View style={styles.mapArea}>
               <PassengerMap
