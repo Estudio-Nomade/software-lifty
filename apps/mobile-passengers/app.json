@@ -21,7 +21,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#EEF7F6"
+        "backgroundColor": "#0D2B45"
       },
       "package": "com.lifty.passenger",
       "versionCode": 3

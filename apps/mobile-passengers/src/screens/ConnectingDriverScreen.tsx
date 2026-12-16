@@ -1,7 +1,15 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  ActivityIndicator,
+  Animated,
+  BackHandler,
+  Easing,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cancelRide, getRideDetails, retryRide } from '../api/passenger';
 import { Button } from '../components/Button';
 import { useAppNavigation } from '../hooks/useAppNavigation';
@@ -31,6 +39,7 @@ function sameTripId(a: unknown, b: unknown): boolean {
 
 export function ConnectingDriverScreen() {
   const { replace } = useAppNavigation();
+  const insets = useSafeAreaInsets();
   const { tripId } = useLocalSearchParams<{ tripId?: string }>();
   const userId = useAuthStore((s) => s.userId);
   const setActiveTrip = useRideStore((s) => s.setActiveTrip);
@@ -42,6 +51,7 @@ export function ConnectingDriverScreen() {
   const silentRetryInFlightRef = useRef(false);
   const retryNotAllowedRef = useRef(false);
   const searchEndedRef = useRef(false);
+  const pulse = useRef(new Animated.Value(0.35)).current;
 
   const showEmpty = timedOut;
 
@@ -49,6 +59,31 @@ export function ConnectingDriverScreen() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
     return () => sub.remove();
   }, []);
+
+  useEffect(() => {
+    if (showEmpty) {
+      pulse.stopAnimation();
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 900,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0.35,
+          duration: 900,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse, showEmpty, attempt]);
 
   const goHome = useCallback(() => {
     if (navigatingRef.current) return;
@@ -162,7 +197,6 @@ export function ConnectingDriverScreen() {
   useEffect(() => {
     if (!tripId || showEmpty) return;
 
-    // First rematch after the requestTrip one-shot match window, then every interval.
     const first = setTimeout(() => {
       void runSilentRetry();
     }, SILENT_RETRY_INTERVAL_MS);
@@ -232,20 +266,18 @@ export function ConnectingDriverScreen() {
 
   if (showEmpty) {
     return (
-      <SafeAreaView style={styles.safe} edges={['top']}>
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Buscando conductor</Text>
-        </View>
-        <View style={styles.body}>
-          <View style={styles.emptyCard} accessibilityRole="alert">
-            <Text style={styles.emptyTitle}>Sin conductores disponibles</Text>
-            <Text style={styles.emptySubtitle}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <View style={[styles.body, { paddingBottom: Math.max(insets.bottom, theme.spacing.lg) }]}>
+          <View style={styles.hero}>
+            <Text style={styles.kicker}>Búsqueda</Text>
+            <Text style={styles.title}>Sin conductores disponibles</Text>
+            <Text style={styles.subtitle}>
               No hay conductores cerca por ahora. Podés volver a buscar o cancelar.
             </Text>
           </View>
           <View style={styles.actions}>
             <Button
-              variant="primary"
+              variant="cta"
               onPress={handleRetry}
               loading={retrying}
               style={styles.fullButton}
@@ -262,16 +294,24 @@ export function ConnectingDriverScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Buscando conductor</Text>
-      </View>
-      <View style={styles.body}>
-        <View style={styles.searchBlock}>
-          <ActivityIndicator size="large" color={theme.colors.primary} />
-          <Text style={styles.searchSubtitle}>Buscando conductores cercanos…</Text>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <View style={[styles.body, { paddingBottom: Math.max(insets.bottom, theme.spacing.lg) }]}>
+        <View style={styles.hero}>
+          <Text style={styles.kicker}>Estamos buscando</Text>
+          <Text style={styles.title}>Buscando conductor</Text>
+          <Text style={styles.subtitle}>Buscando conductores cercanos…</Text>
+
+          <View style={styles.pulseWrap}>
+            <Animated.View style={[styles.pulseRing, { opacity: pulse }]} />
+            <View style={styles.pulseCore}>
+              <ActivityIndicator size="large" color={theme.colors.primary} />
+            </View>
+          </View>
+
           <Text style={styles.countdown}>{formatCountdown(secondsLeft)}</Text>
+          <Text style={styles.countdownHint}>Tiempo restante de búsqueda</Text>
         </View>
+
         <View style={styles.actions}>
           <Button variant="secondary" onPress={handleCancel} style={styles.fullButton}>
             Cancelar
@@ -284,59 +324,76 @@ export function ConnectingDriverScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: theme.colors.background },
-  header: {
-    backgroundColor: theme.colors.deepBlue,
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.lg,
-  },
-  headerTitle: {
-    fontSize: theme.fontSize['2xl'],
-    fontFamily: theme.fontFamily.bold,
-    color: theme.colors.white,
-  },
   body: {
     flex: 1,
     paddingHorizontal: theme.spacing.lg,
     paddingTop: theme.spacing.xl,
-    paddingBottom: theme.spacing.lg,
     justifyContent: 'space-between',
   },
-  searchBlock: {
+  hero: {
     alignItems: 'center',
-    gap: theme.spacing.md,
-    paddingTop: theme.spacing['2xl'],
+    gap: theme.spacing.sm,
+    paddingTop: theme.spacing.xl,
   },
-  searchSubtitle: {
-    fontSize: theme.fontSize.md,
+  kicker: {
+    fontSize: theme.fontSize.sm,
     fontFamily: theme.fontFamily.medium,
+    color: theme.colors.primary,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+  },
+  title: {
+    fontSize: theme.fontSize['2xl'],
+    fontFamily: theme.fontFamily.bold,
     color: theme.colors.deepBlue,
     textAlign: 'center',
+    letterSpacing: -0.4,
+  },
+  subtitle: {
+    fontSize: theme.fontSize.md,
+    fontFamily: theme.fontFamily.regular,
+    color: theme.colors.mediumGray,
+    textAlign: 'center',
+    lineHeight: 22,
+    maxWidth: 320,
+  },
+  pulseWrap: {
+    width: 120,
+    height: 120,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: theme.spacing.xl,
+    marginBottom: theme.spacing.md,
+  },
+  pulseRing: {
+    position: 'absolute',
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: theme.colors.primaryMuted,
+  },
+  pulseCore: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: theme.colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    ...theme.elevation.float,
   },
   countdown: {
     fontSize: theme.fontSize['3xl'],
     fontFamily: theme.fontFamily.bold,
     color: theme.colors.deepBlue,
     textAlign: 'center',
-    marginTop: theme.spacing.sm,
+    letterSpacing: 1,
   },
-  emptyCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.lg,
-    borderWidth: 1,
-    borderColor: theme.colors.amber,
-    padding: theme.spacing.lg,
-    gap: theme.spacing.sm,
-  },
-  emptyTitle: {
-    fontSize: theme.fontSize.xl,
-    fontFamily: theme.fontFamily.bold,
-    color: theme.colors.deepBlue,
-  },
-  emptySubtitle: {
-    fontSize: theme.fontSize.sm,
+  countdownHint: {
+    fontSize: theme.fontSize.xs,
     fontFamily: theme.fontFamily.regular,
     color: theme.colors.mediumGray,
-    lineHeight: 20,
   },
   actions: {
     gap: theme.spacing.sm,

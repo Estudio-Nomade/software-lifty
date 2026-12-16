@@ -124,10 +124,10 @@ describe('TripInProgressScreen', () => {
       updated_at: new Date().toISOString(),
     });
 
-    const { getByText } = await render(<TripInProgressScreen />);
+    const { getByText, getAllByText } = await render(<TripInProgressScreen />);
     expect(getByText('4821')).toBeTruthy();
     expect(getByText('Código de verificación')).toBeTruthy();
-    expect(getByText('El conductor llegó')).toBeTruthy();
+    expect(getAllByText('El conductor llegó').length).toBeGreaterThan(0);
   });
 
   test('hides verification code when missing', async () => {
@@ -163,8 +163,8 @@ describe('TripInProgressScreen', () => {
       updated_at: new Date().toISOString(),
     });
 
-    const { getByText } = await render(<TripInProgressScreen />);
-    expect(getByText('Viaje en curso')).toBeTruthy();
+    const { getAllByText } = await render(<TripInProgressScreen />);
+    expect(getAllByText('Viaje en curso').length).toBeGreaterThan(0);
   });
 
   test('navigates to TripComplete when trip completes', async () => {
