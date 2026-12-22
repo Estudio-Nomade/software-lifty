@@ -14,6 +14,8 @@ export { pushTokens } from './push-tokens';
 export { districts } from './districts';
 export { serviceMarkets, serviceMarketAliases } from './service-markets';
 export { fuelPriceLog } from './fuel-price-log';
+export { fareTariffs, fareTariffApplyLog } from './fare-tariffs';
+export type { KmTramoLive, FareTariffSnapshotJson } from './fare-tariffs';
 export { commissionPhases } from './commission-phases';
 export { platformConfig } from './platform-config';
 export { passengerProfiles } from './passenger-profiles';

@@ -4,6 +4,7 @@ import {
   accountDeletionInternalRoutes,
   accountDeletionRoutes,
 } from './features/account-deletion/routes';
+import { fareTariffsRoutes } from './features/admin/fare-tariffs/routes';
 import { fuelPriceRoutes } from './features/admin/fuel-price/routes';
 import { adminApproveRoute, adminRoutes } from './features/admin/routes';
 import { transitOperatorsRoutes } from './features/admin/transit-operators/routes';
@@ -114,6 +115,7 @@ export function createApp(customAuthPlugin?: typeof authPlugin) {
         .use(transitRoutes)
         .use(transitBridgeRoutes)
         .use(fuelPriceRoutes)
+        .use(fareTariffsRoutes)
         .use(transitOperatorsRoutes)
         .use(serviceMarketsAdminRoutes)
         .use(serviceMarketsPublicRoutes)
