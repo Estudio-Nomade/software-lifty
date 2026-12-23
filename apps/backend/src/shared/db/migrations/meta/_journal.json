@@ -484,6 +484,13 @@
       "when": 1790200000000,
       "tag": "0067_driver_locations_quality",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1790300000000,
+      "tag": "0068_fare_tariffs_draft_apply",
+      "breakpoints": true
     }
   ]
 }
